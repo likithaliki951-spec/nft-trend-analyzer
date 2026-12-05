@@ -120,6 +120,7 @@ async def get_active_dataset_metadata(
         "rows_count": rows_count,
         "columns_count": cols_count,
         "columns": list(df.columns) if df is not None else [],
+        "collections": AnalysisService.get_collection_list(df) if df is not None else [],
         "features_detected": bundle.get("features_detected", {}),
         "module_statuses": bundle.get("module_statuses", {}),
         "warnings": bundle.get("warnings", []),
@@ -180,10 +181,15 @@ async def get_active_module_results(
 
     if normalized_module in ("price_trends", "price_trends_prediction"):
         mod_data = bundle.get("price_trends") or {}
+        df = session.get("dataframe") if session else None
+        if df is None:
+            df = get_user_dataframe(user["email"])
+        colls = AnalysisService.get_collection_list(df) if df is not None and not df.empty else []
         return {
             "success": True,
             "has_active_dataset": True,
             "dataset_name": dataset_name,
+            "collections": colls,
             "features_detected": bundle.get("features_detected", {}),
             **mod_data,
         }
@@ -376,6 +382,20 @@ async def get_market_overview(
     return {"success": True, "kpis": kpis}
 
 
+@router.get("/collections")
+async def get_dataset_collections(
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Get list of detected collections in active dataset with summary counts."""
+    df = get_user_dataframe(user["email"])
+    colls = AnalysisService.get_collection_list(df)
+    return {
+        "success": True,
+        "collections": colls,
+        "total_collections": len(colls),
+    }
+
+
 @router.post("/price-trends/time-series")
 async def get_price_trends(
     req: TimeSeriesAnalysisRequest,
@@ -388,22 +408,39 @@ async def get_price_trends(
         date_col=req.date_column,
         price_col=req.price_column,
         sales_col=req.sales_column,
+        collection=req.collection,
         freq=req.resample_freq,
     )
     from app.core.nft_analysis import infer_column, parse_numeric
-    p_col = req.price_column or infer_column(df, "price")
+    target_df = df
+    selected_collection_name = "All Collections"
+    if req.collection and req.collection.strip() and req.collection.strip().lower() not in ("all", "all collections", "none"):
+        clean_target = req.collection.strip().lower()
+        c_col = AnalysisService.infer_collection_column(df)
+        if c_col and c_col in df.columns:
+            matched = df[df[c_col].astype(str).str.strip().str.lower() == clean_target]
+            target_df = matched
+            selected_collection_name = str(matched[c_col].iloc[0]) if not matched.empty else req.collection.strip()
+        else:
+            target_df = df.iloc[0:0]
+            selected_collection_name = req.collection.strip()
+
+    p_col = req.price_column or infer_column(target_df, "price")
     stats = None
-    if p_col and p_col in df.columns:
-        prices = parse_numeric(df[p_col]).dropna()
+    if not target_df.empty and p_col and p_col in target_df.columns:
+        prices = parse_numeric(target_df[p_col]).dropna()
         stats = {
             "mean_price": float(prices.mean()) if not prices.empty else 0.0,
             "max_price": float(prices.max()) if not prices.empty else 0.0,
             "min_price": float(prices.min()) if not prices.empty else 0.0,
             "price_std": float(prices.std()) if len(prices) > 1 else 0.0,
             "data_points": len(series),
+            "total_volume": float(prices.sum()) if not prices.empty else 0.0,
+            "collection": selected_collection_name,
         }
     return {
         "success": True,
+        "collection": selected_collection_name,
         "time_series": series,
         "data": series,
         "stats": stats,

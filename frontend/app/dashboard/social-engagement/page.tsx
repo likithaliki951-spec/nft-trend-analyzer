@@ -4,22 +4,22 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import {
-  MessageSquare,
-  TrendingUp,
+  CHART_COLORS,
+  CHART_TICK_STYLE,
+  CHART_TOOLTIP_STYLE,
+  CHART_LEGEND_STYLE,
+} from "@/lib/chart-theme";
+import {
   Share2,
-  Sparkles,
-  BarChart2,
   RefreshCw,
-  Compass,
   ArrowUpRight,
   ArrowDownRight,
   Flame,
-  CheckCircle2,
-  AlertCircle,
   Database,
   Link as LinkIcon,
-  HelpCircle,
   Info,
+  MousePointerClick,
+  X,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -29,6 +29,7 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
+  Legend,
   ScatterChart,
   Scatter,
   ZAxis,
@@ -42,6 +43,8 @@ export default function SocialEngagementPage() {
   // Active dataset context
   const [activeMeta, setActiveMeta] = useState<any>(null);
   const [socialData, setSocialData] = useState<any>(null);
+  const [selectedCorrelationBar, setSelectedCorrelationBar] = useState<any | null>(null);
+  const [selectedScatterPoint, setSelectedScatterPoint] = useState<any | null>(null);
 
   useEffect(() => {
     fetchSocialData();
@@ -257,16 +260,53 @@ export default function SocialEngagementPage() {
           </div>
 
           {/* Correlation Bar Chart */}
-          <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800">
-            <div className="flex items-center justify-between mb-4">
+          <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-white">Social Engagement vs Price Correlation (Pearson r)</h3>
                 <p className="text-xs text-slate-400">
-                  Ranking from strongest positive to inverse correlation against NFT sale price
+                  Ranking from strongest positive to inverse correlation against NFT sale price (Click any bar to inspect)
                 </p>
               </div>
-              <span className="text-xs text-slate-400 font-mono">Range: -1.0 to +1.0</span>
+              <span className="text-xs text-slate-300 font-mono">Range: -1.0 to +1.0</span>
             </div>
+
+            {selectedCorrelationBar && (
+              <div className="p-3.5 rounded-xl bg-emerald-950/25 border border-emerald-500/40 text-xs text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center space-x-3">
+                  <MousePointerClick className="h-4 w-4 text-emerald-300 shrink-0" />
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="font-mono font-bold text-white">{selectedCorrelationBar.feature}</span>
+                    <span className="text-slate-300">
+                      Pearson r:{" "}
+                      <strong
+                        className={`font-mono ${
+                          selectedCorrelationBar.correlation >= 0 ? "text-emerald-300" : "text-rose-300"
+                        }`}
+                      >
+                        {selectedCorrelationBar.correlation > 0
+                          ? `+${selectedCorrelationBar.correlation.toFixed(3)}`
+                          : selectedCorrelationBar.correlation.toFixed(3)}
+                      </strong>
+                    </span>
+                    <span className="text-slate-300">
+                      Direction:{" "}
+                      <strong className="text-white">
+                        {selectedCorrelationBar.correlation >= 0 ? "Bullish Driver" : "Bearish / Inverted"}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCorrelationBar(null)}
+                  className="flex items-center space-x-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 self-start sm:self-auto"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Dismiss</span>
+                </button>
+              </div>
+            )}
 
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -275,30 +315,57 @@ export default function SocialEngagementPage() {
                     feature: c.feature,
                     correlation: Number((c.pearson_correlation ?? c.correlation ?? 0).toFixed(3)),
                   }))}
-                  margin={{ top: 10, right: 10, left: -20, bottom: 25 }}
+                  margin={{ top: 10, right: 16, left: 0, bottom: 28 }}
+                  onClick={(e: any) => {
+                    if (e && e.activePayload && e.activePayload.length > 0) {
+                      setSelectedCorrelationBar(e.activePayload[0].payload);
+                    }
+                  }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} />
                   <XAxis
                     dataKey="feature"
-                    stroke="#64748b"
-                    tick={{ fontSize: 10 }}
+                    stroke={CHART_COLORS.axisLine}
+                    tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }}
                     interval={0}
                     angle={-20}
                     textAnchor="end"
                   />
-                  <YAxis stroke="#64748b" tick={{ fontSize: 11 }} domain={[-1, 1]} />
+                  <YAxis stroke={CHART_COLORS.axisLine} tick={CHART_TICK_STYLE} domain={[-1, 1]} />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0b0f19",
-                      borderColor: "#334155",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
+                    contentStyle={CHART_TOOLTIP_STYLE.contentStyle}
+                    itemStyle={CHART_TOOLTIP_STYLE.itemStyle}
+                    labelStyle={CHART_TOOLTIP_STYLE.labelStyle}
+                    wrapperStyle={CHART_TOOLTIP_STYLE.wrapperStyle}
+                    formatter={(val: any) => [
+                      Number(val) > 0 ? `+${Number(val).toFixed(3)}` : Number(val).toFixed(3),
+                      "Pearson r",
+                    ]}
                   />
-                  <Bar dataKey="correlation" name="Pearson r">
+                  <Legend
+                    wrapperStyle={CHART_LEGEND_STYLE}
+                    formatter={(val) => <span style={{ color: CHART_COLORS.legendText, fontWeight: 500 }}>{val}</span>}
+                  />
+                  <Bar
+                    dataKey="correlation"
+                    name="Pearson r"
+                    fill={CHART_COLORS.tertiary}
+                    radius={[4, 4, 0, 0]}
+                    cursor="pointer"
+                    onClick={(data: any) => {
+                      if (data && data.payload) {
+                        setSelectedCorrelationBar(data.payload);
+                      }
+                    }}
+                  >
                     {correlations.map((entry: any, index: number) => {
                       const val = entry.pearson_correlation ?? entry.correlation ?? 0;
-                      return <Cell key={`cell-${index}`} fill={val >= 0 ? "#10b981" : "#f43f5e"} />;
+                      return (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={val >= 0 ? CHART_COLORS.tertiary : CHART_COLORS.negative}
+                        />
+                      );
                     })}
                   </Bar>
                 </BarChart>
@@ -308,31 +375,60 @@ export default function SocialEngagementPage() {
 
           {/* Scatter Samples Plot: Top Social Signal vs Price */}
           {scatterSamples.length > 0 && (
-            <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800">
-              <div className="mb-4">
+            <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800 space-y-4">
+              <div>
                 <h3 className="text-sm font-semibold text-white">
                   Bivariate Scatter: {socialData?.top_feature || topCorr?.feature || "Top Feature"} vs Sale Price
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Direct transaction observation points illustrating social momentum elasticity
+                  Direct transaction observation points illustrating social momentum elasticity (Click any point to inspect)
                 </p>
               </div>
 
+              {selectedScatterPoint && (
+                <div className="p-3.5 rounded-xl bg-violet-950/25 border border-violet-500/40 text-xs text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center space-x-3">
+                    <MousePointerClick className="h-4 w-4 text-violet-300 shrink-0" />
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="font-bold text-white">Selected Asset Observation</span>
+                      <span className="text-slate-300">
+                        {socialData?.top_feature || topCorr?.feature || "Social Signal"}:{" "}
+                        <strong className="font-mono text-sky-300">{Number(selectedScatterPoint.x).toLocaleString()}</strong>
+                      </span>
+                      <span className="text-slate-300">
+                        Sale Price:{" "}
+                        <strong className="font-mono text-violet-300">
+                          {Number(selectedScatterPoint.y).toFixed(4)} ETH
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedScatterPoint(null)}
+                    className="flex items-center space-x-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 self-start sm:self-auto"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Dismiss</span>
+                  </button>
+                </div>
+              )}
+
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ScatterChart margin={{ top: 10, right: 10, left: -20, bottom: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} />
                     <XAxis
                       type="number"
                       dataKey="x"
                       name={socialData?.top_feature || topCorr?.feature || "Signal"}
-                      stroke="#64748b"
-                      tick={{ fontSize: 11 }}
+                      stroke={CHART_COLORS.axisLine}
+                      tick={CHART_TICK_STYLE}
                       label={{
                         value: `${socialData?.top_feature || topCorr?.feature || "Social Signal"} Magnitude`,
                         position: "insideBottom",
-                        offset: -5,
-                        fill: "#64748b",
+                        offset: -8,
+                        fill: CHART_COLORS.axisText,
                         fontSize: 10,
                       }}
                     />
@@ -340,27 +436,44 @@ export default function SocialEngagementPage() {
                       type="number"
                       dataKey="y"
                       name="Price"
-                      stroke="#64748b"
-                      tick={{ fontSize: 11 }}
+                      stroke={CHART_COLORS.axisLine}
+                      tick={CHART_TICK_STYLE}
+                      tickFormatter={(val) => `${val} ETH`}
                       label={{
                         value: "Price (ETH)",
                         angle: -90,
                         position: "insideLeft",
-                        fill: "#64748b",
+                        fill: CHART_COLORS.axisText,
                         fontSize: 10,
                       }}
                     />
-                    <ZAxis range={[25, 25]} />
+                    <ZAxis range={[45, 45]} />
                     <Tooltip
-                      cursor={{ strokeDasharray: "3 3" }}
-                      contentStyle={{
-                        backgroundColor: "#0b0f19",
-                        borderColor: "#334155",
-                        borderRadius: "8px",
-                        fontSize: "12px",
+                      cursor={{ strokeDasharray: "3 3", stroke: CHART_COLORS.axisText }}
+                      contentStyle={CHART_TOOLTIP_STYLE.contentStyle}
+                      itemStyle={CHART_TOOLTIP_STYLE.itemStyle}
+                      labelStyle={CHART_TOOLTIP_STYLE.labelStyle}
+                      wrapperStyle={CHART_TOOLTIP_STYLE.wrapperStyle}
+                      formatter={(val: any, name: string) => [
+                        name === "Price" ? `${Number(val).toFixed(4)} ETH` : Number(val).toLocaleString(),
+                        name,
+                      ]}
+                    />
+                    <Legend
+                      wrapperStyle={CHART_LEGEND_STYLE}
+                      formatter={(val) => <span style={{ color: CHART_COLORS.legendText, fontWeight: 500 }}>{val}</span>}
+                    />
+                    <Scatter
+                      name="Asset Observation"
+                      data={scatterSamples}
+                      fill={CHART_COLORS.primary}
+                      cursor="pointer"
+                      onClick={(point: any) => {
+                        if (point && (point.payload || point.x != null)) {
+                          setSelectedScatterPoint(point.payload || point);
+                        }
                       }}
                     />
-                    <Scatter name="Asset Observation" data={scatterSamples} fill="#10b981" />
                   </ScatterChart>
                 </ResponsiveContainer>
               </div>

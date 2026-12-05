@@ -29,6 +29,33 @@ from app.core.nft_analysis import (
 
 class AnalysisService:
 
+    COLLECTION_PRIORITY_TERMS = (
+        "collection_name",
+        "collection_slug",
+        "collection_id",
+        "collection",
+        "slug",
+        "project_name",
+        "project",
+        "asset_contract",
+        "contract_address",
+        "contract",
+    )
+
+    @classmethod
+    def infer_collection_column(cls, df: pd.DataFrame) -> Optional[str]:
+        """Prioritize explicit collection/project/contract columns before generic asset IDs."""
+        if df.empty:
+            return None
+        for term in cls.COLLECTION_PRIORITY_TERMS:
+            for col in df.columns:
+                low = str(col).lower().strip().replace(" ", "_").replace("-", "_")
+                if low == term or low.startswith(f"{term}_") or low.endswith(f"_{term}") or term in low:
+                    if df[col].dropna().nunique() > 0:
+                        return str(col)
+        _, detected_c = count_unique_assets(df)
+        return detected_c
+
     @staticmethod
     def get_demo_dataset(n_rows: int = 150) -> pd.DataFrame:
         """Generate educational demo NFT dataset."""
@@ -85,12 +112,12 @@ class AnalysisService:
         d_col = date_col or infer_column(df, "date")
         p_col = price_col or infer_column(df, "price")
         s_col = sales_col or infer_column(df, "sales")
-        c_col = collection_col or ("collection" if "collection" in df.columns else None)
+        c_col = collection_col or AnalysisService.infer_collection_column(df)
 
         kpis = compute_market_kpis(df, p_col, s_col)
-        unique_colls, detected_c = count_unique_assets(df)
-        if not c_col:
-            c_col = detected_c
+        unique_colls = int(df[c_col].dropna().nunique()) if c_col and c_col in df.columns else None
+        if unique_colls is None:
+            unique_colls, _ = count_unique_assets(df)
 
         # Calculate collection distribution if column exists
         collection_breakdown = []
@@ -129,25 +156,67 @@ class AnalysisService:
         }
 
     @staticmethod
+    def get_collection_list(df: pd.DataFrame) -> List[Dict[str, Any]]:
+        """Identify available collections with counts and stats in the dataset."""
+        if df.empty:
+            return []
+        c_col = AnalysisService.infer_collection_column(df)
+        if not c_col or c_col not in df.columns:
+            return []
+
+        p_col = infer_column(df, "price")
+        colls = []
+        for name, grp in df.groupby(c_col):
+            str_name = str(name).strip()
+            if not str_name or str_name.lower() in ("nan", "none", "null"):
+                continue
+            count = len(grp)
+            avg_p = float(parse_numeric(grp[p_col]).dropna().mean()) if p_col and p_col in grp.columns else 0.0
+            colls.append({
+                "name": str_name,
+                "count": count,
+                "avg_price": round(avg_p, 4) if np.isfinite(avg_p) else 0.0,
+            })
+        colls.sort(key=lambda x: x["count"], reverse=True)
+        return colls
+
+    @staticmethod
     def get_time_series_data(
         df: pd.DataFrame,
         date_col: Optional[str] = None,
         price_col: Optional[str] = None,
         sales_col: Optional[str] = None,
+        collection: Optional[str] = None,
         freq: str = "D",
     ) -> List[Dict[str, Any]]:
         """Aggregate price and sales volume time series."""
         if df.empty:
             return []
 
-        d_col = date_col or infer_column(df, "date")
-        p_col = price_col or infer_column(df, "price")
-        s_col = sales_col or infer_column(df, "sales")
+        work_df = df.copy()
+
+        # Filter by collection if specified and not 'all'
+        target_collection_name = "All Collections"
+        if collection and collection.strip() and collection.strip().lower() not in ("all", "all collections", "none"):
+            clean_target = collection.strip().lower()
+            c_col = AnalysisService.infer_collection_column(work_df)
+            if c_col and c_col in work_df.columns:
+                matched = work_df[work_df[c_col].astype(str).str.strip().str.lower() == clean_target]
+                if not matched.empty:
+                    target_collection_name = str(matched[c_col].iloc[0])
+                    work_df = matched
+                else:
+                    return []
+            else:
+                return []
+
+        d_col = date_col or infer_column(work_df, "date")
+        p_col = price_col or infer_column(work_df, "price")
+        s_col = sales_col or infer_column(work_df, "sales")
 
         if not d_col or not p_col:
             return []
 
-        work_df = df.copy()
         work_df["_dt"] = parse_dates(work_df[d_col])
         work_df = work_df.dropna(subset=["_dt"]).sort_values(by="_dt")
 
@@ -158,14 +227,17 @@ class AnalysisService:
             work_df["_sales"] = 1
 
         work_df = work_df.set_index("_dt")
-        # Resample
+        # Resample and drop intervals with no observed prices so gaps do not become 0.0 ETH
         resampled = work_df.resample(freq).agg(
             price_avg=("_price", "mean"),
             price_max=("_price", "max"),
             price_min=("_price", "min"),
             total_sales=("_sales", "sum"),
             total_volume=("_price", "sum"),
-        ).reset_index()
+        )
+        resampled = resampled.dropna(subset=["price_avg"]).reset_index()
+        if resampled.empty:
+            return []
 
         # Add 7-day rolling average
         resampled["price_7d_ma"] = resampled["price_avg"].rolling(7, min_periods=1).mean()
@@ -178,6 +250,7 @@ class AnalysisService:
         # Fill NaNs
         resampled = resampled.fillna(0.0)
         resampled["date"] = resampled["_dt"].dt.strftime("%Y-%m-%d")
+        resampled["collection"] = target_collection_name
         return resampled[
             [
                 "date",
@@ -190,6 +263,7 @@ class AnalysisService:
                 "sales_count",
                 "total_sales",
                 "total_volume",
+                "collection",
             ]
         ].to_dict(orient="records")
 

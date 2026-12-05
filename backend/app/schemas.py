@@ -118,12 +118,14 @@ class TimeSeriesAnalysisRequest(BaseModel):
     date_column: Optional[str] = None
     price_column: Optional[str] = None
     sales_column: Optional[str] = None
+    collection: Optional[str] = None
     resample_freq: str = "D"  # D = daily, W = weekly, M = monthly
 
 
 class MLTrainRequest(BaseModel):
     date_column: Optional[str] = None
     target_column: Optional[str] = None
+    collection: Optional[str] = None
     use_pca: bool = False
     target_pca_components: int = 60
     test_size: Optional[float] = 0.2

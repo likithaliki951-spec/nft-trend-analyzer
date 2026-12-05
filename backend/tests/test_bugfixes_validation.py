@@ -245,3 +245,130 @@ def test_regression_active_results_endpoints_with_active_session():
     body_se = res_se.json()
     assert body_se.get("has_active_dataset") is True
     assert "correlations" in body_se
+
+
+def test_issue_collection_specific_time_series_and_predictions():
+    """Verify that selecting different collections produces distinct, collection-specific time-series and predictions."""
+    demo_df = AnalysisService.get_demo_dataset(160)
+    colls = AnalysisService.get_collection_list(demo_df)
+    assert len(colls) >= 2, "Demo dataset must have at least 2 distinct collections"
+    col_names = [c["name"] for c in colls]
+    assert "Demo Collection A" in col_names
+    assert "Demo Collection B" in col_names
+
+    # 1. Collection-specific time-series (no artificial 0.0 prices on sparse days)
+    ts_all = AnalysisService.get_time_series_data(demo_df)
+    ts_a = AnalysisService.get_time_series_data(demo_df, collection="Demo Collection A")
+    ts_b = AnalysisService.get_time_series_data(demo_df, collection="Demo Collection B")
+
+    assert len(ts_a) > 0, "Time-series for Collection A must contain records"
+    assert len(ts_b) > 0, "Time-series for Collection B must contain records"
+    assert all(pt["collection"] == "Demo Collection A" for pt in ts_a)
+    assert all(pt["collection"] == "Demo Collection B" for pt in ts_b)
+    assert all(pt["price"] > 0 for pt in ts_a), "Collection A time series must not have 0.0 gap prices"
+    assert all(pt["price"] > 0 for pt in ts_b), "Collection B time series must not have 0.0 gap prices"
+
+    # 1b. Ensure collection column takes precedence over token_id when both exist
+    df_with_token = demo_df.copy()
+    df_with_token["token_id"] = np.arange(1000, 1000 + len(df_with_token))
+    assert AnalysisService.infer_collection_column(df_with_token) == "collection"
+    colls_with_token = AnalysisService.get_collection_list(df_with_token)
+    assert [c["name"] for c in colls_with_token] == col_names
+
+    # 2. Collection-specific ML model training
+    ml_a = MLService.train_price_models(demo_df, collection="Demo Collection A", test_size=0.2, use_pca=True)
+    ml_b = MLService.train_price_models(demo_df, collection="Demo Collection B", test_size=0.2, use_pca=True)
+
+    assert ml_a["collection"] == "Demo Collection A"
+    assert ml_b["collection"] == "Demo Collection B"
+    assert ml_a["records_count"] == sum(demo_df["collection"] == "Demo Collection A")
+    assert ml_b["records_count"] == sum(demo_df["collection"] == "Demo Collection B")
+    assert all(m["rmse"] > 0 and m["mae"] > 0 for m in ml_a["models"]), "RMSE and MAE must be computed (non-zero)"
+    assert "date" in ml_a["actual_vs_predicted_sample"][0], "Test prediction points must include date"
+
+    # Verify that prediction outputs are distinct between collections
+    preds_a = [p["actual"] for p in ml_a["actual_vs_predicted_sample"]]
+    preds_b = [p["actual"] for p in ml_b["actual_vs_predicted_sample"]]
+    assert preds_a != preds_b, "Ground truth test sets between Collection A and Collection B must be distinct"
+
+    # 3. Insufficient data handling (< 10 records)
+    small_df = demo_df.head(6).copy()
+    with pytest.raises(ValueError) as excinfo:
+        MLService.train_price_models(small_df, collection="Demo Collection A")
+    assert "minimum of 10 chronological transactions is required" in str(excinfo.value).lower()
+
+
+def test_issue_collection_api_endpoints_and_insufficient_data():
+    """Verify HTTP API endpoints for collection listing, collection-filtered time-series, and ML training."""
+    import uuid
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    user_email = f"collection_user_{uuid.uuid4().hex[:6]}@nfttrends.io"
+    user_pass = "TestSecureVault#2026!"
+
+    reg_res = client.post(
+        "/api/v1/auth/register",
+        json={"email": user_email, "name": "Collection Tester", "password": user_pass, "password_confirm": user_pass},
+    )
+    assert reg_res.status_code == 200
+    token = reg_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Test GET /analysis/collections
+    colls_res = client.get("/api/v1/analysis/collections", headers=headers)
+    assert colls_res.status_code == 200
+    colls_data = colls_res.json()
+    assert colls_data["success"] is True
+    assert "collections" in colls_data
+    assert len(colls_data["collections"]) >= 2
+
+    # 2. Test POST /analysis/price-trends/time-series with collection
+    ts_res_a = client.post(
+        "/api/v1/analysis/price-trends/time-series",
+        headers=headers,
+        json={"collection": "Demo Collection A"},
+    )
+    assert ts_res_a.status_code == 200
+    body_a = ts_res_a.json()
+    assert body_a["collection"] == "Demo Collection A"
+    assert len(body_a["data"]) > 0
+
+    ts_res_b = client.post(
+        "/api/v1/analysis/price-trends/time-series",
+        headers=headers,
+        json={"collection": "Demo Collection B"},
+    )
+    assert ts_res_b.status_code == 200
+    body_b = ts_res_b.json()
+    assert body_b["collection"] == "Demo Collection B"
+
+    # 3. Test POST /ml/predict-train with collection
+    ml_res_a = client.post(
+        "/api/v1/ml/predict-train",
+        headers=headers,
+        json={"collection": "Demo Collection A", "test_size": 0.2},
+    )
+    assert ml_res_a.status_code == 200
+    ml_body_a = ml_res_a.json()
+    assert ml_body_a["collection"] == "Demo Collection A"
+    assert len(ml_body_a["test_predictions"]) > 0
+
+    ml_res_b = client.post(
+        "/api/v1/ml/predict-train",
+        headers=headers,
+        json={"collection": "Demo Collection B", "test_size": 0.2},
+    )
+    assert ml_res_b.status_code == 200
+    ml_body_b = ml_res_b.json()
+    assert ml_body_b["collection"] == "Demo Collection B"
+
+    # 4. Test non-existent collection raises 400 with clear message
+    ml_res_invalid = client.post(
+        "/api/v1/ml/predict-train",
+        headers=headers,
+        json={"collection": "NonExistentCollection999", "test_size": 0.2},
+    )
+    assert ml_res_invalid.status_code == 400
+    assert "not found" in ml_res_invalid.json()["detail"].lower()

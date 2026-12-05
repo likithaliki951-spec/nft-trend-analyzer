@@ -25,6 +25,7 @@ async def train_predictive_models(
             df,
             date_col=req.date_column,
             target_col=req.target_column,
+            collection=req.collection,
             use_pca=req.use_pca,
             target_pca_components=req.target_pca_components,
             test_size=float(req.test_size or 0.2),
@@ -39,6 +40,8 @@ async def train_predictive_models(
         }
         return {
             "success": True,
+            "collection": results.get("collection", "All Collections"),
+            "records_count": results.get("records_count", len(df)),
             "results": results,
             "best_model": results.get("best_model"),
             "models": results.get("models"),

@@ -3,18 +3,22 @@
 import React, { useState, useEffect } from "react";
 import { api } from "@/lib/api";
 import {
-  BarChart3,
-  DollarSign,
-  Layers,
+  CHART_COLORS,
+  SERIES_PALETTE,
+  CHART_TICK_STYLE,
+  CHART_TOOLTIP_STYLE,
+  CHART_LEGEND_STYLE,
+} from "@/lib/chart-theme";
+import {
   Sparkles,
   Calculator,
   CheckCircle2,
-  TrendingUp,
   RefreshCw,
   Award,
-  ShieldCheck,
   Target,
   Database,
+  MousePointerClick,
+  X,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -24,10 +28,11 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
+  Legend,
   Cell,
 } from "recharts";
 
-const COLORS = ["#8b5cf6", "#38bdf8", "#10b981", "#f59e0b", "#ec4899"];
+const COLORS = SERIES_PALETTE;
 
 export default function MarketActivityPage() {
   const [loading, setLoading] = useState(true);
@@ -38,6 +43,7 @@ export default function MarketActivityPage() {
 
   // Market overview state
   const [kpis, setKpis] = useState<any>(null);
+  const [selectedCollectionBar, setSelectedCollectionBar] = useState<any | null>(null);
 
   // Valuation categories state
   const [valData, setValData] = useState<any>(null);
@@ -80,9 +86,16 @@ export default function MarketActivityPage() {
           setActiveMeta(metaRes);
         }
 
-        if (bundleRes && (bundleRes.kpis || bundleRes.valuation_tiers)) {
+        if (bundleRes && bundleRes.has_active_dataset !== false && (bundleRes.kpis || bundleRes.valuation_tiers || bundleRes.distribution || bundleRes.classifiers)) {
           if (bundleRes.kpis) setKpis(bundleRes.kpis);
-          if (bundleRes.valuation_tiers) setValData(bundleRes.valuation_tiers);
+          if (bundleRes.valuation_tiers) {
+            setValData(bundleRes.valuation_tiers);
+          } else if (bundleRes.distribution || bundleRes.classifiers) {
+            setValData({
+              distribution: bundleRes.distribution || [],
+              classifiers: bundleRes.classifiers || [],
+            });
+          }
           usedPrecomputed = true;
         }
       } catch {
@@ -188,49 +201,97 @@ export default function MarketActivityPage() {
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Total Sales Count</span>
           <div className="text-xl font-bold text-white mt-1">
-            {kpis?.total_sales?.toLocaleString() || "120"}
+            {kpis?.total_sales != null ? kpis.total_sales.toLocaleString() : "—"}
           </div>
-          <span className="text-[10px] text-slate-500 mt-1">Total recorded transfers</span>
+          <span className="text-[10px] text-slate-400 mt-1 block">Total recorded transfers</span>
         </div>
 
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Aggregate Volume</span>
           <div className="text-xl font-bold text-sky-400 mt-1">
-            {kpis?.total_volume_eth ? `${kpis.total_volume_eth.toFixed(2)} ETH` : "3,587.15 ETH"}
+            {kpis?.total_volume_eth != null ? `${kpis.total_volume_eth.toFixed(2)} ETH` : "—"}
           </div>
-          <span className="text-[10px] text-slate-400 mt-1">
-            ≈ ${kpis?.total_volume_usd ? kpis.total_volume_usd.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "10,044,020"} USD
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            {kpis?.total_volume_usd != null
+              ? `≈ $${kpis.total_volume_usd.toLocaleString(undefined, { maximumFractionDigits: 0 })} USD`
+              : "USD volume"}
           </span>
         </div>
 
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Mean Transaction Price</span>
           <div className="text-xl font-bold text-violet-400 mt-1">
-            {kpis?.average_price_eth ? `${kpis.average_price_eth.toFixed(3)} ETH` : "1.355 ETH"}
+            {kpis?.average_price_eth != null ? `${kpis.average_price_eth.toFixed(3)} ETH` : "—"}
           </div>
-          <span className="text-[10px] text-slate-500 mt-1">
-            Median: {kpis?.median_price_eth ? `${kpis.median_price_eth.toFixed(3)} ETH` : "1.240 ETH"}
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            Median: {kpis?.median_price_eth != null ? `${kpis.median_price_eth.toFixed(3)} ETH` : "—"}
           </span>
         </div>
 
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Unique Collections</span>
           <div className="text-xl font-bold text-emerald-400 mt-1">
-            {kpis?.unique_collections || "2"} Collections
+            {kpis?.unique_collections != null ? `${kpis.unique_collections} Collections` : "—"}
           </div>
-          <span className="text-[10px] text-slate-500 mt-1">
-            {kpis?.date_range?.start || "2023-01-01"} to {kpis?.date_range?.end || "2023-12-31"}
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            {kpis?.date_range?.start || "N/A"} to {kpis?.date_range?.end || "N/A"}
           </span>
         </div>
       </div>
 
       {/* Collection Breakdown Chart */}
       {kpis?.collection_breakdown && kpis.collection_breakdown.length > 0 ? (
-        <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800">
-          <div className="mb-4">
-            <h3 className="text-sm font-semibold text-white">Top Collections by Traded Volume</h3>
-            <p className="text-xs text-slate-400">Aggregate ETH volume processed per collection</p>
+        <div className="p-5 rounded-2xl bg-[#0d1322] border border-slate-800 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Top Collections by Traded Volume</h3>
+              <p className="text-xs text-slate-400">
+                Aggregate ETH volume processed per collection (Click any bar to inspect breakdown)
+              </p>
+            </div>
           </div>
+
+          {selectedCollectionBar && (
+            <div className="p-3.5 rounded-xl bg-violet-950/25 border border-violet-500/40 text-xs text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-3">
+                <MousePointerClick className="h-4 w-4 text-violet-300 shrink-0" />
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="font-bold text-white">{selectedCollectionBar.collection}</span>
+                  <span className="text-slate-300">
+                    Volume:{" "}
+                    <strong className="font-mono text-violet-300">
+                      {Number(selectedCollectionBar.total_volume || 0).toFixed(2)} ETH
+                    </strong>
+                  </span>
+                  {selectedCollectionBar.avg_price != null && (
+                    <span className="text-slate-300">
+                      Avg Price:{" "}
+                      <strong className="font-mono text-sky-300">
+                        {Number(selectedCollectionBar.avg_price).toFixed(3)} ETH
+                      </strong>
+                    </span>
+                  )}
+                  {selectedCollectionBar.total_sales != null && (
+                    <span className="text-slate-300">
+                      Records:{" "}
+                      <strong className="font-mono text-emerald-300">
+                        {Number(selectedCollectionBar.total_sales).toLocaleString()}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCollectionBar(null)}
+                className="flex items-center space-x-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 self-start sm:self-auto"
+              >
+                <X className="h-3 w-3" />
+                <span>Dismiss</span>
+              </button>
+            </div>
+          )}
+
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
@@ -239,16 +300,54 @@ export default function MarketActivityPage() {
                   collection: item.collection || item.Collection_Name || item.Collection || "Unknown",
                   total_volume: Number(item.total_volume || 0),
                 }))}
-                margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                margin={{ top: 10, right: 16, left: 0, bottom: 5 }}
+                onClick={(e: any) => {
+                  if (e && e.activePayload && e.activePayload.length > 0) {
+                    setSelectedCollectionBar(e.activePayload[0].payload);
+                  }
+                }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="collection" stroke="#64748b" tick={{ fontSize: 11 }} />
-                <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: "#0b0f19", borderColor: "#334155", borderRadius: "8px", fontSize: "12px" }}
-                  formatter={(val: any) => [`${Number(val).toFixed(2)} ETH`, "Volume"]}
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} />
+                <XAxis dataKey="collection" stroke={CHART_COLORS.axisLine} tick={CHART_TICK_STYLE} />
+                <YAxis
+                  stroke={CHART_COLORS.axisLine}
+                  tick={CHART_TICK_STYLE}
+                  tickFormatter={(val) => `${val} ETH`}
                 />
-                <Bar dataKey="total_volume" fill="#38bdf8" radius={[4, 4, 0, 0]} name="Total Volume (ETH)" />
+                <Tooltip
+                  contentStyle={CHART_TOOLTIP_STYLE.contentStyle}
+                  itemStyle={CHART_TOOLTIP_STYLE.itemStyle}
+                  labelStyle={CHART_TOOLTIP_STYLE.labelStyle}
+                  wrapperStyle={CHART_TOOLTIP_STYLE.wrapperStyle}
+                  formatter={(val: any) => [`${Number(val).toFixed(2)} ETH`, "Total Volume"]}
+                />
+                <Legend
+                  wrapperStyle={CHART_LEGEND_STYLE}
+                  formatter={(val) => <span style={{ color: CHART_COLORS.legendText, fontWeight: 500 }}>{val}</span>}
+                />
+                <Bar
+                  dataKey="total_volume"
+                  fill={CHART_COLORS.primary}
+                  radius={[4, 4, 0, 0]}
+                  name="Total Volume (ETH)"
+                  cursor="pointer"
+                  onClick={(data: any) => {
+                    if (data && data.payload) {
+                      setSelectedCollectionBar(data.payload);
+                    }
+                  }}
+                >
+                  {kpis.collection_breakdown.map((item: any, idx: number) => {
+                    const colLabel = item.collection || item.Collection_Name || item.Collection || "Unknown";
+                    const isSelected = selectedCollectionBar?.collection === colLabel;
+                    return (
+                      <Cell
+                        key={`col-bar-${idx}`}
+                        fill={isSelected ? CHART_COLORS.secondary : CHART_COLORS.primary}
+                      />
+                    );
+                  })}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -273,26 +372,31 @@ export default function MarketActivityPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          {distribution.map((tier: any, idx: number) => (
-            <div
-              key={tier.category || idx}
-              className="p-4 rounded-xl border border-slate-800 bg-slate-900/40 relative overflow-hidden"
-            >
+          {distribution.map((tier: any, idx: number) => {
+            const tierName = tier.category || tier["Valuation Category"] || `Tier ${idx + 1}`;
+            const tierCount = tier.count ?? tier.Count ?? 0;
+            const tierPct = tier.percentage ?? tier.Percentage;
+            return (
               <div
-                className="absolute top-0 left-0 w-1.5 h-full"
-                style={{ backgroundColor: COLORS[idx % COLORS.length] }}
-              />
-              <span className="text-[11px] font-medium text-slate-400 truncate block">
-                {tier.category || `Tier ${idx + 1}`}
-              </span>
-              <div className="text-xl font-bold text-white mt-1">
-                {tier.count || 0} <span className="text-xs font-normal text-slate-400">NFTs</span>
+                key={tierName || idx}
+                className="p-4 rounded-xl border border-slate-800 bg-slate-900/40 relative overflow-hidden"
+              >
+                <div
+                  className="absolute top-0 left-0 w-1.5 h-full"
+                  style={{ backgroundColor: COLORS[idx % COLORS.length] }}
+                />
+                <span className="text-[11px] font-medium text-slate-300 truncate block pl-1.5">
+                  {tierName}
+                </span>
+                <div className="text-xl font-bold text-white mt-1 pl-1.5">
+                  {tierCount} <span className="text-xs font-normal text-slate-400">NFTs</span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-1 font-mono pl-1.5">
+                  {tierPct != null ? `${Number(tierPct).toFixed(1)}% of dataset` : "—"}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-400 mt-1 font-mono">
-                {tier.percentage != null ? `${Number(tier.percentage).toFixed(1)}% of dataset` : "25.0%"}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

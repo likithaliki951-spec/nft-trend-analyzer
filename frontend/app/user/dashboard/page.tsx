@@ -146,28 +146,28 @@ export default function UserDashboardOverviewPage() {
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">Total Sales</div>
           <div className="text-xl font-bold text-white">
-            {isLoading ? "..." : (marketStats?.total_sales?.toLocaleString() || "120")}
+            {isLoading ? "..." : (marketStats?.total_sales != null ? marketStats.total_sales.toLocaleString() : "—")}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">Observed transactions</div>
         </div>
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">Total Volume (ETH)</div>
           <div className="text-xl font-bold text-sky-400">
-            {isLoading ? "..." : `${marketStats?.total_volume_eth?.toFixed(2) || "3,587.15"} ETH`}
+            {isLoading ? "..." : (marketStats?.total_volume_eth != null ? `${marketStats.total_volume_eth.toFixed(2)} ETH` : "—")}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">Aggregate traded volume</div>
         </div>
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">Average Price</div>
           <div className="text-xl font-bold text-violet-400">
-            {isLoading ? "..." : `${marketStats?.average_price_eth?.toFixed(3) || "1.355"} ETH`}
+            {isLoading ? "..." : (marketStats?.average_price_eth != null ? `${marketStats.average_price_eth.toFixed(3)} ETH` : "—")}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">Mean floor transaction</div>
         </div>
         <div className="p-4 rounded-xl bg-[#0d1322] border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">Collections</div>
           <div className="text-xl font-bold text-emerald-400">
-            {isLoading ? "..." : (marketStats?.unique_collections || "2")}
+            {isLoading ? "..." : (marketStats?.unique_collections ?? "—")}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">Indexed smart contracts</div>
         </div>

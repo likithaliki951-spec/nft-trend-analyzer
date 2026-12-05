@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import {
   Store,
@@ -42,6 +42,8 @@ export default function MarketplaceHubPage() {
   const [selectedSlug, setSelectedSlug] = useState("boredapeyachtclub");
   const [collStats, setCollStats] = useState<any>(null);
   const [loadingColl, setLoadingColl] = useState(false);
+  const [collError, setCollError] = useState<string | null>(null);
+  const latestSlugRef = useRef("boredapeyachtclub");
 
   // Currency converter state
   const [convertEth, setConvertEth] = useState<number>(1.5);
@@ -110,18 +112,25 @@ export default function MarketplaceHubPage() {
 
   const handleSelectCollection = async (slug: string) => {
     if (slug === selectedSlug && collStats) return;
+    latestSlugRef.current = slug;
     setSelectedSlug(slug);
     setCollStats(null);
+    setCollError(null);
     try {
       setLoadingColl(true);
       const res = await api.getCollectionStats(slug);
+      if (latestSlugRef.current !== slug) return;
       if (res && res.stats) {
         setCollStats(res.stats);
       }
     } catch (err: any) {
+      if (latestSlugRef.current !== slug) return;
       console.error("Failed to load collection statistics:", err);
+      setCollError(err.message || "Failed to load collection telemetry.");
     } finally {
-      setLoadingColl(false);
+      if (latestSlugRef.current === slug) {
+        setLoadingColl(false);
+      }
     }
   };
 
@@ -161,7 +170,7 @@ export default function MarketplaceHubPage() {
   const rate = ethPriceData?.rate_usd || 2800.0;
   const activeColInfo = POPULAR_COLLECTIONS.find((c) => c.slug === selectedSlug);
   const displayName = collStats?.name || activeColInfo?.name || selectedSlug;
-  const displayContract = collStats?.contract || activeColInfo?.contract || "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D";
+  const displayContract = collStats?.contract || activeColInfo?.contract || "—";
 
   return (
     <div className="max-w-6xl mx-auto space-y-8">
@@ -299,6 +308,12 @@ export default function MarketplaceHubPage() {
           {loadingColl && (
             <div className="absolute inset-0 bg-[#0d1322]/80 backdrop-blur-xs flex items-center justify-center rounded-xl z-10">
               <RefreshCw className="h-5 w-5 animate-spin text-amber-400" />
+            </div>
+          )}
+
+          {collError && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+              {collError}
             </div>
           )}
 

@@ -82,6 +82,7 @@ export const api = {
   joinDatasets: (formData: FormData) => request<any>("/analysis/dataset/join-upload", { method: "POST", body: formData }),
   pipelineUploadAndAnalyze: (formData: FormData) => request<any>("/analysis/pipeline/upload-and-analyze", { method: "POST", body: formData }),
   getActiveDataset: () => request<any>("/analysis/active-dataset"),
+  getCollections: () => request<any>("/analysis/collections"),
   getActiveModuleResults: (module: string) => request<any>(`/analysis/active-results/${encodeURIComponent(module)}`),
 
   // Section 1: Price Trends & Prediction
