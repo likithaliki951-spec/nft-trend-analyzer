@@ -7,7 +7,6 @@ import { useAuth } from "@/lib/auth-context";
 import {
   ShieldAlert,
   Users,
-  CheckCircle2,
   Activity,
   LogOut,
   Shield,
@@ -32,12 +31,6 @@ export function AdminSidebar() {
       href: "/admin/users",
       icon: Users,
       badge: "Directory",
-    },
-    {
-      title: "Admin Approvals",
-      href: "/admin/approvals",
-      icon: CheckCircle2,
-      badge: "Pending",
     },
     {
       title: "Activity Monitoring",
